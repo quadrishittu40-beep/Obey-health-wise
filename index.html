@@ -327,6 +327,11 @@ body:not([data-theme="light"]) .qtext,
         <h3>Competition</h3>
         <p>Follow the knockout bracket: fixtures, results and the champion.</p>
       </div>
+      <div class="choice-card" id="goProfile">
+        <div class="ic">👤</div>
+        <h3>My Profile</h3>
+        <p>Check your team profile, wins and rewards, and change your picture.</p>
+      </div>
       <div class="choice-card" id="goAdmin">
         <div class="ic">🛡️</div>
         <h3>Admin Portal</h3>
@@ -393,6 +398,28 @@ body:not([data-theme="light"]) .qtext,
     <button class="linkbtn" style="margin-top:12px;display:block;text-align:center;width:100%;" id="backFromLogin">← Back</button>
   </section>
 
+  <section id="profileScreen" class="card hidden">
+    <h2>👤 My Profile</h2>
+    <div id="profLogin">
+      <p class="sub">Sign in with the ID and password given by the Admin.</p>
+      <label for="pfId">ID</label><input id="pfId" placeholder="e.g. OBEY-001" autocomplete="off">
+      <label for="pfPass">Password</label><input id="pfPass" type="password" placeholder="Password">
+      <div class="err" id="pfErr"></div>
+      <button class="primary-btn" id="pfLoginBtn">View my profile</button>
+    </div>
+    <div id="profView" class="hidden" style="text-align:center;">
+      <div id="pfAvatar" style="display:flex;justify-content:center;margin:6px 0;"></div>
+      <h3 id="pfName" style="margin:10px 0 2px;"></h3>
+      <div class="meta" id="pfIdTxt"></div>
+      <div id="pfStats" style="display:flex;gap:8px;margin:14px 0;"></div>
+      <div id="pfRewards" style="margin-bottom:12px;"></div>
+      <button class="primary-btn gold" id="pfPhotoBtn">📷 Change picture</button>
+      <div class="err" id="pfMsg"></div>
+      <button class="linkbtn" style="margin-top:8px;" id="pfOut">Sign out</button>
+    </div>
+    <button class="linkbtn" style="margin-top:12px;display:block;text-align:center;width:100%;" id="pfBack">← Back</button>
+  </section>
+
   <!-- ADMIN LOGIN -->
   <section id="adminLoginScreen" class="card hidden">
     <h2>Admin Login</h2>
@@ -456,6 +483,8 @@ body:not([data-theme="light"]) .qtext,
       <h3 style="margin-top:20px;">Start a New Competition</h3>
       <label>Competition name</label>
       <input id="compName" placeholder="e.g. Ramadan Cup 2026">
+      <label>Competition date &amp; time (you can change it later)</label>
+      <input id="compWhen" type="datetime-local">
       <label>Select the teams (2 to 16)</label>
       <div id="compTeamPick"></div>
       <div class="hint" id="compPickCount" style="text-align:left;margin-top:6px;"></div>
@@ -1008,7 +1037,7 @@ function initFirestoreSync(){
 }
 
 /* ---------------- navigation ---------------- */
-const screens = ['homeScreen','loginScreen','compScreen','adminLoginScreen','adminScreen','gameScreen'];
+const screens = ['homeScreen','loginScreen','compScreen','adminLoginScreen','adminScreen','gameScreen','profileScreen'];
 function show(id){
   screens.forEach(s=>document.getElementById(s).classList.toggle('hidden', s!==id));
   document.getElementById('homeBtn').classList.toggle('hidden', id==='homeScreen');
@@ -1018,6 +1047,39 @@ function show(id){
 document.getElementById('homeBtn').onclick = ()=>show('homeScreen');
 document.getElementById('goStudent').onclick = ()=>{ document.getElementById('loginErr').textContent=''; show('loginScreen'); };
 document.getElementById('backFromLogin').onclick = ()=>show('homeScreen');
+let pfAcc = null;
+function pfRender(){
+  const a = store.accounts.find(x=>x.id===pfAcc); if(!a) return;
+  const av = document.getElementById('pfAvatar'); av.innerHTML = avatarHtml(a.photo, 130); if(av.firstChild) av.firstChild.style.marginRight = '0';
+  document.getElementById('pfName').textContent = a.name; document.getElementById('pfIdTxt').textContent = 'ID: ' + a.id;
+  const w = a.wins||0, m = a.matchesPlayed||0, rate = m ? Math.round(w/m*100) + '%' : '—';
+  document.getElementById('pfStats').innerHTML = [['Wins',w],['Matches',m],['Win rate',rate]].map(([k,v])=>'<div style="flex:1;border:1px solid #b9cfec;border-radius:12px;padding:10px;"><div style="font-size:22px;font-weight:800;">'+v+'</div><div class="meta">'+k+'</div></div>').join('');
+  document.getElementById('pfRewards').innerHTML = (a.rewards||[]).length ? (a.rewards||[]).map(r=>'<span class="badge-pill">🏅 '+escapeHtml(r)+'</span>').join('') : '<span class="meta">No rewards yet — keep playing!</span>';
+}
+function pfReset(){ pfAcc = null; document.getElementById('profLogin').classList.remove('hidden'); document.getElementById('profView').classList.add('hidden'); document.getElementById('pfId').value = ''; document.getElementById('pfPass').value = ''; document.getElementById('pfErr').textContent = ''; document.getElementById('pfMsg').textContent = ''; }
+document.getElementById('goProfile').onclick = ()=>{ pfReset(); show('profileScreen'); };
+document.getElementById('pfBack').onclick = ()=>{ pfReset(); show('homeScreen'); };
+document.getElementById('pfOut').onclick = pfReset;
+document.getElementById('pfLoginBtn').onclick = ()=>{
+  const err = document.getElementById('pfErr'); err.textContent = '';
+  const id = document.getElementById('pfId').value.trim(), pw = document.getElementById('pfPass').value.trim();
+  if(!id || !pw){ err.textContent = 'Enter your ID and password.'; return; }
+  if(SYNCED && !accountsLoaded){ err.textContent = fbErrorMsg ? ('Sync problem — ' + fbErrorMsg) : 'Still connecting to the shared database — please wait a moment and try again.'; return; }
+  const a = findAccount(id, pw);
+  if(!a){ err.textContent = 'ID or password is incorrect.'; return; }
+  pfAcc = a.id; document.getElementById('profLogin').classList.add('hidden'); document.getElementById('profView').classList.remove('hidden'); pfRender();
+};
+document.getElementById('pfPhotoBtn').onclick = ()=>{
+  const msg = document.getElementById('pfMsg'), f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*';
+  f.onchange = async ()=>{
+    const ph = await readPhoto(f.files[0]); msg.style.color = '#a33';
+    if(!ph){ msg.textContent = 'Could not read that picture. Try another one.'; return; }
+    const a = store.accounts.find(x=>x.id===pfAcc); if(!a) return;
+    try{ if(SYNCED) await FB.collection('accounts').doc(a.id).update({photo:ph}); a.photo = ph; if(!SYNCED) saveStore(); msg.style.color = '#1e5b30'; msg.textContent = 'Picture updated ✅'; pfRender(); }
+    catch(e){ console.error(e); msg.textContent = 'Could not save — check your connection.'; }
+  };
+  f.click();
+};
 document.getElementById('goComp').onclick = ()=>{ renderPublicComp(); show('compScreen'); };
 document.getElementById('goAdmin').onclick = ()=>{
   document.getElementById('adminDefaultHint').textContent =
@@ -1470,7 +1532,7 @@ document.getElementById('createCompBtn').onclick = async ()=>{
     if(!ok) return;
   }
   const teams = ids.map(id=>{ const a = store.accounts.find(x=>x.id===id); return {id:a.id, name:a.name}; });
-  try{ await saveComp(buildBracket(name, teams)); }
+  try{ const nc = buildBracket(name, teams); nc.when = document.getElementById('compWhen').value || ''; await saveComp(nc); }
   catch(e){ console.error(e); err.textContent = 'Could not save — check your connection.'; return; }
   err.textContent = '';
   compPick.clear(); document.getElementById('compName').value = '';
